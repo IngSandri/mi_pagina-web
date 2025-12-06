@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Dashboard Red Vial - Villa María</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <!-- Leaflet CSS -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <!-- Estilos básicos -->
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+    header {
+      padding: 10px 20px;
+      background-color: #003366;
+      color: white;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 20px;
+    }
+    header p {
+      margin: 4px 0 0 0;
+      font-size: 12px;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 260px 2fr 1fr;
+      grid-template-rows: 60% 40%;
+      grid-template-areas:
+        "sidebar map charts"
+        "sidebar map charts";
+      gap: 6px;
+      padding: 6px;
+      height: calc(100vh - 70px);
+      box-sizing: border-box;
+    }
+    #sidebar {
+      grid-area: sidebar;
+      border: 1px solid #ccc;
+      padding: 8px;
+      overflow-y: auto;
+      font-size: 13px;
+    }
+    #map {
+      grid-area: map;
+      border: 1px solid #ccc;
+    }
+    #charts {
+      grid-area: charts;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .card-container {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .card {
+      flex: 1;
+      min-width: 100px;
+      background-color: #f4f4f4;
+      border-radius: 4px;
+      padding: 6px;
+      box-sizing: border-box;
+    }
+    .card h3 {
+      margin: 0 0 4px 0;
+      font-size: 12px;
+      color: #333;
+    }
+    .card p {
+      margin: 0;
+      font-size: 16px;
+      font-weight: bold;
+      color: #003366;
+    }
+    .chart-box {
+      flex: 1;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      padding: 4px;
+      box-sizing: border-box;
+      background-color: #fff;
+    }
+    label {
+      font-weight: bold;
+      font-size: 12px;
+    }
+    select, input[type="text"] {
+      width: 100%;
+      margin-bottom: 6px;
+      padding: 4px;
+      font-size: 12px;
+      box-sizing: border-box;
+    }
+    .checkbox-group {
+      margin-bottom: 6px;
+    }
+    .checkbox-group label {
+      font-weight: normal;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+    }
+    th, td {
+      border: 1px solid #ddd;
+      padding: 3px;
+      text-align: left;
+    }
+    th {
+      background-color: #f0f0f0;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Red Vial de Villa María (OSM)</h1>
+    <p>
+      Dashboard interactivo de calles obtenido desde OpenStreetMap.
+      Filtros por tipo de vía, sentido y nombre de calle.
+    </p>
+  </header>
+
+  <main>
+    <!-- Sidebar de filtros y texto descriptivo -->
+    <section id="sidebar">
+      <h2 style="font-size:14px; margin-top:0;">Filtros</h2>
+
+      <label for="tipoViaSelect">Tipo de vía:</label>
+      <select id="tipoViaSelect" multiple size="6">
+        <!-- Se llenará dinámicamente -->
+      </select>
+      <small>Puedes seleccionar múltiples tipos (Ctrl/Cmd + clic).</small>
+
+      <div class="checkbox-group">
+        <label>Sentido:</label><br />
+        <input type="radio" name="sentido" value="todos" id="sentidoTodos" checked />
+        <label for="sentidoTodos">Todos</label><br />
+        <input type="radio" name="sentido" value="solo_unico" id="sentidoUnico" />
+        <label for="sentidoUnico">Sólo sentido único</label><br />
+        <input type="radio" name="sentido" value="solo_doble" id="sentidoDoble" />
+        <label for="sentidoDoble">Sólo doble mano</label>
+      </div>
+
+      <label for="busquedaCalle">Buscar por nombre de calle:</label>
+      <input type="text" id="busquedaCalle" placeholder="Ej: San Martín" />
+
+      <p style="font-size:12px; margin-top:8px;">
+        Este panel muestra información de la red vial de Villa María, incluyendo la
+        longitud total de las calles, la proporción de vías en sentido único y la
+        distribución de longitudes por tipo de vía. Los datos provienen de la
+        exportación de OpenStreetMap procesada con OSMnx.
+      </p>
+    </section>
+
+    <!-- Mapa -->
+    <section id="map"></section>
+
+    <!-- Panel de métricas y gráficos -->
+    <section id="charts">
+      <div class="card-container">
+        <div class="card">
+          <h3>Longitud total</h3>
+          <p id="totalLength">-</p>
+          <small style="font-size:10px;">km de calles filtradas</small>
+        </div>
+        <div class="card">
+          <h3>Segmentos</h3>
+          <p id="segmentCount">-</p>
+          <small style="font-size:10px;">cantidad de segmentos</small>
+        </div>
+        <div class="card">
+          <h3>% sentido único</h3>
+          <p id="oneWayPercent">-</p>
+          <small style="font-size:10px;">sobre segmentos filtrados</small>
+        </div>
+      </div>
+
+      <div class="chart-box">
+        <h3 style="font-size:13px; margin:0 0 4px 0;">Longitud por tipo de vía (km)</h3>
+        <canvas id="barChart" height="120"></canvas>
+      </div>
+
+      <div class="chart-box">
+        <h3 style="font-size:13px; margin:0 0 4px 0;">Top 10 calles por longitud</h3>
+        <table id="topCallesTable">
+          <thead>
+            <tr>
+              <th>Calle</th>
+              <th>Longitud (m)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <!-- Filas dinámicas -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Leaflet JS -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <script>
+    // VARIABLES GLOBALES
+    let map;
+    let callesLayer;
+    let allFeatures = [];     // GeoJSON completo
+    let barChart;             // instancia Chart.js
+    let tiposViaSet = new Set();
+
+    // Inicializar mapa
+    function initMap() {
+      map = L.map('map').setView([-32.410, -63.243], 14); // Centro aproximado Villa María
+
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap contributors'
+      }).addTo(map);
+
+      callesLayer = L.geoJSON(null, {
+        style: feature => ({
+          color: colorPorTipoVia(feature.properties.tipo_via),
+          weight: 1
+        }),
+        onEachFeature: (feature, layer) => {
+          const p = feature.properties;
+          layer.bindPopup(
+            `<strong>${p.calle || 'Sin nombre'}</strong><br/>
+             Tipo: ${p.tipo_via || '-'}<br/>
+             Longitud: ${p.longitud_metros?.toFixed(1) || '-'} m<br/>
+             Sentido único: ${p.sentido_unico}`
+          );
+        }
+      }).addTo(map);
+    }
+
+    // Función de color simple por tipo de vía
+    function colorPorTipoVia(tipo) {
+      const mapColores = {
+        'motorway': '#e41a1c',
+        'trunk': '#377eb8',
+        'primary': '#4daf4a',
+        'secondary': '#984ea3',
+        'tertiary': '#ff7f00',
+        'residential': '#a65628',
+        'unclassified': '#f781bf',
+        'service': '#999999'
+      };
+      return mapColores[tipo] || '#555555';
+    }
+
+    // Cargar GeoJSON
+    async function cargarDatos() {
+      try {
+        const resp = await fetch('calles_villamaria.geojson');
+        const data = await resp.json();
+        allFeatures = data.features || [];
+
+        // Construir set de tipos de vía
+        allFeatures.forEach(f => {
+          const tipo = f.properties.tipo_via;
+          if (tipo) tiposViaSet.add(tipo);
+        });
+        poblarSelectTipos();
+
+        // Mostrar todo inicialmente
+        aplicarFiltros();
+
+      } catch (err) {
+        console.error('Error cargando GeoJSON:', err);
+        alert('No se pudo cargar calles_villamaria.geojson. Verifica ruta y servidor.');
+      }
+    }
+
+    // Llenar select múltiple de tipos de vía
+    function poblarSelectTipos() {
+      const select = document.getElementById('tipoViaSelect');
+      select.innerHTML = '';
+      Array.from(tiposViaSet).sort().forEach(tipo => {
+        const opt = document.createElement('option');
+        opt.value = tipo;
+        opt.textContent = tipo;
+        opt.selected = true; // seleccionado por defecto
+        select.appendChild(opt);
+      });
+    }
+
+    // Obtener filtros activos
+    function obtenerFiltros() {
+      const select = document.getElementById('tipoViaSelect');
+      const seleccionados = Array.from(select.options)
+        .filter(o => o.selected)
+        .map(o => o.value);
+
+      const sentido = document.querySelector('input[name="sentido"]:checked').value;
+      const textoCalle = document.getElementById('busquedaCalle').value.trim().toLowerCase();
+
+      return {
+        tipos: seleccionados,
+        sentido,
+        textoCalle
+      };
+    }
+
+    // Aplicar filtros y actualizar mapa + métricas + gráficos
+    function aplicarFiltros() {
+      if (!allFeatures.length) return;
+
+      const { tipos, sentido, textoCalle } = obtenerFiltros();
+
+      // Filtrado de features
+      const filtradas = allFeatures.filter(f => {
+        const p = f.properties;
+        // Filtro por tipo de vía
+        if (tipos.length && !tipos.includes(p.tipo_via)) return false;
+
+        // Filtro por sentido
+        const su = String(p.sentido_unico).toLowerCase();
+        if (sentido === 'solo_unico' && su !== 'true' && su !== 'yes' && su !== '1') return false;
+        if (sentido === 'solo_doble' && (su === 'true' || su === 'yes' || su === '1')) return false;
+
+        // Filtro por nombre de calle (contiene texto)
+        if (textoCalle) {
+          const nombre = (p.calle || '').toLowerCase();
+          if (!nombre.includes(textoCalle)) return false;
+        }
+
+        return true;
+      });
+
+      // Actualizar capa en mapa
+      callesLayer.clearLayers();
+      callesLayer.addData({ type: 'FeatureCollection', features: filtradas });
+
+      if (filtradas.length) {
+        const bounds = callesLayer.getBounds();
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [10, 10] });
+        }
+      }
+
+      // Actualizar métricas y gráficos
+      actualizarMetricasYGraficos(filtradas);
+    }
+
+    // Calcular métricas y alimentar gráficos
+    function actualizarMetricasYGraficos(features) {
+      const totalSeg = features.length;
+
+      // Longitud total (m)
+      let totalLong = 0;
+      let totalOneWay = 0;
+
+      // Longitud por tipo de vía
+      const longPorTipo = {}; // { tipo: total_m }
+
+      // Longitud por calle (para top 10)
+      const longPorCalle = {}; // { nombre: total_m }
+
+      features.forEach(f => {
+        const p = f.properties;
+        const len = Number(p.longitud_metros) || 0;
+        const tipo = p.tipo_via || 'desconocido';
+        const nombre = p.calle || 'Sin nombre';
+        const su = String(p.sentido_unico).toLowerCase();
+
+        totalLong += len;
+        if (su === 'true' || su === 'yes' || su === '1') {
+          totalOneWay++;
+        }
+
+        longPorTipo[tipo] = (longPorTipo[tipo] || 0) + len;
+        longPorCalle[nombre] = (longPorCalle[nombre] || 0) + len;
+      });
+
+      // Actualizar cards
+      document.getElementById('totalLength').textContent = (totalLong / 1000).toFixed(2);
+      document.getElementById('segmentCount').textContent = totalSeg;
+      const percOneWay = totalSeg > 0 ? (totalOneWay * 100 / totalSeg).toFixed(1) : 0;
+      document.getElementById('oneWayPercent').textContent = percOneWay + '%';
+
+      // Preparar datos para gráfico de barras (longitud por tipo)
+      const tipos = Object.keys(longPorTipo).sort();
+      const valoresKm = tipos.map(t => longPorTipo[t] / 1000);
+
+      // Crear/actualizar gráfico
+      const ctx = document.getElementById('barChart').getContext('2d');
+      if (barChart) {
+        barChart.destroy();
+      }
+      barChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: tipos,
+          datasets: [{
+            label: 'Longitud (km)',
+            data: valoresKm,
+            backgroundColor: 'rgba(54, 162, 235, 0.6)',
+            borderColor: 'rgba(54, 162, 235, 1)',
+            borderWidth: 1
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            legend: { display: false }
+          },
+          scales: {
+            x: {
+              ticks: { font: { size: 10 } }
+            },
+            y: {
+              beginAtZero: true,
+              ticks: { font: { size: 10 } }
+            }
+          }
+        }
+      });
+
+      // Top 10 calles por longitud
+      const entries = Object.entries(longPorCalle)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10);
+
+      const tbody = document.getElementById('topCallesTable').querySelector('tbody');
+      tbody.innerHTML = '';
+      entries.forEach(([nombre, len]) => {
+        const tr = document.createElement('tr');
+        const tdNombre = document.createElement('td');
+        tdNombre.textContent = nombre;
+        const tdLen = document.createElement('td');
+        tdLen.textContent = len.toFixed(1);
+        tr.appendChild(tdNombre);
+        tr.appendChild(tdLen);
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Listeners de filtros
+    function initFilters() {
+      document.getElementById('tipoViaSelect').addEventListener('change', aplicarFiltros);
+      document.querySelectorAll('input[name="sentido"]').forEach(r => {
+        r.addEventListener('change', aplicarFiltros);
+      });
+      document.getElementById('busquedaCalle').addEventListener('input', () => {
+        // pequeño delay opcional, pero aquí aplicamos directamente
+        aplicarFiltros();
+      });
+    }
+
+    // Inicializar todo
+    window.onload = function() {
+      initMap();
+      initFilters();
+      cargarDatos();
+    };
+  </script>
+</body>
+</html>
